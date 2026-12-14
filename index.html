@@ -1,0 +1,777 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="pillowfort:mobile-ready">
+  <title>SHADOW SWITCH</title>
+  <script src="https://www.gstatic.com/pillowfort/storage/v1.js" crossorigin="anonymous"></script><script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
+      "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
+    }
+  }
+  </script>
+  <script src="https://www.gstatic.com/pillowfort/touch-gamepad/v1.js" crossorigin="anonymous"></script>
+  <style>
+    @font-face {
+      font-family: 'SpectralDisplay';
+      src: url('assets/fonts/Spectral-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'SpectralBody';
+      src: url('assets/fonts/Spectral-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --gold: #e6c67c;
+      --gold-dim: #9e8247;
+      --cyan: #5ce8ff;
+      --violet: #a86bff;
+      --crimson: #ff5568;
+      --emerald: #4ef2a1;
+      --ink: rgba(11, 12, 22, 0.84);
+      --ink-deep: rgba(7, 8, 16, 0.92);
+      --border: rgba(230, 198, 124, 0.38);
+      --text: #f3efe4;
+      --muted: #b8b3c7;
+    }
+
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0;
+      width: 100vw; height: 100dvh;
+      overflow: hidden;
+      background: #080912;
+      color: var(--text);
+      font-family: 'SpectralBody', Georgia, serif;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+    }
+
+    /* Tether tension edge vignette + blur */
+    #tension-vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(circle at center, transparent 48%, rgba(128, 36, 185, 0.35) 78%, rgba(255, 58, 92, 0.72) 100%);
+      backdrop-filter: blur(0px);
+      transition: opacity 0.12s linear;
+      z-index: 4;
+    }
+
+    /* UI Layer */
+    #ui-root {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+
+    .hidden { display: none !important; }
+
+    /* HUD Top Row */
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(14px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+      z-index: 12;
+    }
+
+    .hud-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .hud-left {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 205px;
+      max-width: 290px;
+    }
+
+    .plate {
+      background: linear-gradient(135deg, rgba(14, 15, 28, 0.86), rgba(9, 10, 20, 0.78));
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .bar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      margin-bottom: 4px;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+    }
+
+    .bar-track {
+      width: 100%;
+      height: 10px;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 5px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: 4px;
+      transition: width 0.12s ease-out;
+    }
+
+    #hp-fill {
+      background: linear-gradient(90deg, #c9334d, #ff647c);
+      box-shadow: 0 0 10px rgba(255, 85, 104, 0.5);
+    }
+
+    #tether-fill {
+      background: linear-gradient(90deg, #3fd9ff, #a86bff);
+      box-shadow: 0 0 10px rgba(92, 232, 255, 0.5);
+    }
+
+    .stats-strip {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 14px;
+      font-weight: 700;
+      font-family: 'SpectralDisplay', Georgia, serif;
+      color: var(--gold);
+    }
+
+    .stat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+
+    /* Center World + Objective Banner */
+    .hud-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 6px;
+      max-width: 440px;
+      flex: 1;
+    }
+
+    .world-title {
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 18px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--gold);
+      text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+      padding: 4px 16px;
+      background: linear-gradient(90deg, transparent, rgba(12, 13, 25, 0.85) 20%, rgba(12, 13, 25, 0.85) 80%, transparent);
+      border-bottom: 1px solid rgba(230, 198, 124, 0.35);
+    }
+
+    .objective-text {
+      font-size: 14px;
+      color: #e7e4f2;
+      background: rgba(10, 11, 22, 0.78);
+      border: 1px solid rgba(92, 232, 255, 0.28);
+      border-radius: 4px;
+      padding: 4px 12px;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+    }
+
+    #boss-bar-wrap {
+      width: min(410px, 82vw);
+      margin-top: 4px;
+    }
+
+    .boss-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+
+    #boss-name {
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 14px;
+      letter-spacing: 0.08em;
+      color: #e2c8ff;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    #boss-status {
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 10px;
+      border: 1px solid rgba(168, 107, 255, 0.65);
+      background: rgba(46, 22, 82, 0.85);
+      color: #d9b8ff;
+      white-space: nowrap;
+    }
+
+    #boss-status.vulnerable {
+      border-color: rgba(255, 212, 92, 0.9);
+      background: rgba(128, 42, 18, 0.9);
+      color: #ffe88c;
+      box-shadow: 0 0 12px rgba(255, 190, 64, 0.65);
+    }
+
+    #boss-fill {
+      background: linear-gradient(90deg, #6f39c9, #b47aff);
+      box-shadow: 0 0 12px rgba(168, 107, 255, 0.65);
+    }
+
+    #boss-fill.vulnerable {
+      background: linear-gradient(90deg, #ff472b, #ffd24d);
+      box-shadow: 0 0 14px rgba(255, 194, 66, 0.85);
+    }
+
+    /* Right Controls */
+    .hud-right {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .icon-btn {
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 14px;
+      letter-spacing: 0.06em;
+      color: var(--gold);
+      background: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 13px;
+      min-height: 40px;
+      cursor: pointer;
+      transition: transform 0.12s, border-color 0.12s, background 0.12s;
+    }
+    .icon-btn:hover, .icon-btn:active {
+      border-color: var(--cyan);
+      background: rgba(24, 28, 52, 0.92);
+      transform: translateY(-1px);
+    }
+
+    /* Toast Notification */
+    #toast-banner {
+      position: fixed;
+      bottom: 92px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 16;
+      pointer-events: none;
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 15px;
+      color: #fff6dc;
+      background: linear-gradient(90deg, rgba(16, 14, 34, 0.92), rgba(28, 22, 56, 0.92));
+      border: 1px solid rgba(92, 232, 255, 0.55);
+      border-radius: 6px;
+      padding: 8px 20px;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65);
+      opacity: 0;
+      transition: opacity 0.22s ease;
+      max-width: min(560px, 88vw);
+      text-align: center;
+    }
+    #toast-banner.visible { opacity: 1; }
+
+    /* Bottom Action Bar */
+    .hud-bottom {
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .ability-bar {
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+      background: rgba(9, 10, 20, 0.82);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+    }
+
+    .ability-btn {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-width: 82px;
+      min-height: 52px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(230, 198, 124, 0.32);
+      background: linear-gradient(180deg, rgba(28, 30, 54, 0.9), rgba(14, 15, 28, 0.95));
+      color: var(--text);
+      font-family: 'SpectralDisplay', Georgia, serif;
+      cursor: pointer;
+      transition: border-color 0.14s, transform 0.12s, box-shadow 0.14s;
+    }
+    .ability-btn:hover { border-color: var(--cyan); transform: translateY(-1px); }
+    .ability-btn.active {
+      border-color: var(--violet);
+      box-shadow: 0 0 14px rgba(168, 107, 255, 0.6);
+      background: linear-gradient(180deg, rgba(56, 30, 96, 0.95), rgba(22, 14, 42, 0.95));
+    }
+    .ability-btn.locked {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+    .ability-key {
+      font-size: 11px;
+      color: var(--cyan);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .ability-label {
+      font-size: 13px;
+      color: #f6f2e9;
+      margin-top: 2px;
+    }
+    .ability-cd {
+      position: absolute;
+      inset: 0;
+      background: rgba(6, 7, 14, 0.72);
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      color: var(--gold);
+    }
+
+    .mode-badge {
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      padding: 5px 12px;
+      border-radius: 20px;
+      border: 1px solid rgba(92, 232, 255, 0.45);
+      background: rgba(10, 14, 28, 0.85);
+      color: var(--cyan);
+      text-transform: uppercase;
+      align-self: center;
+    }
+    .mode-badge.shadow-mode {
+      border-color: rgba(168, 107, 255, 0.75);
+      color: #d6b8ff;
+      box-shadow: 0 0 14px rgba(168, 107, 255, 0.45);
+    }
+
+    /* Overlays (Title, Level Select, Settings, Pause, Game Over / Victory) */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at 50% 42%, rgba(15, 16, 36, 0.42), rgba(5, 6, 14, 0.86) 80%);
+    }
+
+    #title-overlay {
+      background: linear-gradient(180deg, rgba(6, 8, 18, 0.25) 0%, rgba(6, 8, 18, 0.58) 55%, rgba(5, 6, 14, 0.86) 100%);
+      flex-direction: column;
+      justify-content: center;
+      gap: 20px;
+    }
+
+    .title-crest {
+      text-align: center;
+      max-width: 680px;
+    }
+
+    .title-kicker {
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 14px;
+      letter-spacing: 0.34em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      text-shadow: 0 0 14px rgba(92, 232, 255, 0.7);
+      margin-bottom: 8px;
+    }
+
+    .title-main {
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: clamp(42px, 7vw, 72px);
+      line-height: 1.02;
+      letter-spacing: 0.14em;
+      margin: 0;
+      color: #f9f3e3;
+      text-shadow: 0 4px 28px rgba(145, 92, 255, 0.65), 0 2px 6px rgba(0, 0, 0, 0.95);
+    }
+
+    .title-sub {
+      font-size: 17px;
+      color: #d7d2e8;
+      margin: 12px auto 0;
+      max-width: 520px;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+    }
+
+    .menu-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 11px;
+      width: min(300px, 84vw);
+    }
+
+    .cta-btn {
+      width: 100%;
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 18px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 13px 22px;
+      min-height: 48px;
+      border-radius: 6px;
+      border: 1px solid rgba(230, 198, 124, 0.65);
+      background: linear-gradient(180deg, rgba(44, 34, 78, 0.94), rgba(18, 16, 38, 0.96));
+      color: #fff8e6;
+      cursor: pointer;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      transition: transform 0.14s, border-color 0.14s, box-shadow 0.14s;
+    }
+    .cta-btn:hover, .cta-btn:active {
+      transform: translateY(-2px);
+      border-color: var(--cyan);
+      box-shadow: 0 8px 26px rgba(92, 232, 255, 0.35);
+    }
+    .cta-btn.primary {
+      background: linear-gradient(180deg, #5e38b8, #301b6e);
+      border-color: var(--cyan);
+      box-shadow: 0 0 24px rgba(120, 82, 255, 0.55);
+    }
+
+    .controls-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px 18px;
+      font-size: 13px;
+      color: var(--muted);
+      background: rgba(8, 9, 18, 0.72);
+      border: 1px solid rgba(230, 198, 124, 0.25);
+      border-radius: 6px;
+      padding: 8px 16px;
+      max-width: 720px;
+    }
+    .controls-strip strong { color: var(--gold); font-family: 'SpectralDisplay', Georgia, serif; }
+
+    /* Modal Panel */
+    .panel {
+      width: min(720px, 94vw);
+      max-height: 86dvh;
+      overflow-y: auto;
+      background: linear-gradient(180deg, rgba(16, 17, 34, 0.96), rgba(9, 10, 20, 0.97));
+      border: 1px solid rgba(230, 198, 124, 0.5);
+      border-radius: 10px;
+      padding: 22px 24px;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.78);
+    }
+
+    .panel h2 {
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 26px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin: 0 0 14px;
+      text-align: center;
+    }
+
+    .world-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .world-card {
+      text-align: left;
+      padding: 13px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(230, 198, 124, 0.35);
+      background: linear-gradient(160deg, rgba(28, 30, 56, 0.9), rgba(14, 15, 30, 0.95));
+      color: var(--text);
+      cursor: pointer;
+      transition: transform 0.14s, border-color 0.14s;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .world-card:hover:not(:disabled) {
+      transform: translateY(-2px);
+      border-color: var(--cyan);
+    }
+    .world-card:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .world-card-num {
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--cyan);
+    }
+    .world-card-name {
+      font-family: 'SpectralDisplay', Georgia, serif;
+      font-size: 16px;
+      color: var(--gold);
+    }
+    .world-card-desc {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 16px;
+    }
+    .setting-row input[type="range"] {
+      width: 190px;
+      accent-color: var(--cyan);
+    }
+
+    .panel-actions {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 18px;
+      flex-wrap: wrap;
+    }
+    .panel-actions .cta-btn {
+      width: auto;
+      min-width: 150px;
+      font-size: 15px;
+      padding: 10px 18px;
+    }
+
+    /* Mobile / narrow viewport tuning */
+    @media (max-width: 900px) {
+      .hud-left { min-width: 158px; max-width: 210px; padding-left: 44px; }
+      .plate { padding: 6px 9px; }
+      .world-title { font-size: 14px; padding: 3px 10px; }
+      .objective-text { font-size: 12px; padding: 3px 8px; }
+      .ability-btn { min-width: 64px; min-height: 44px; padding: 4px 7px; }
+      .ability-label { font-size: 11px; }
+      .hud-bottom { margin-bottom: 2px; }
+    }
+
+    @media (pointer: coarse) {
+      .desktop-only-hint { display: none; }
+      .hud-left { padding-left: 44px; }
+      .hud-bottom { justify-content: center; padding: 0 92px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="tension-vignette"></div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-left">
+        <div class="plate">
+          <div class="bar-row">
+            <span>HEALTH</span>
+            <span id="hp-text">100 / 100</span>
+          </div>
+          <div class="bar-track"><div id="hp-fill" class="bar-fill"></div></div>
+          <div class="bar-row" style="margin-top: 7px;">
+            <span>TETHER</span>
+            <span id="tether-text">0.0 / 12.0m</span>
+          </div>
+          <div class="bar-track"><div id="tether-fill" class="bar-fill" style="width: 0%;"></div></div>
+        </div>
+        <div class="plate stats-strip">
+          <span class="stat-chip">Coins: <span id="coins-val">0</span></span>
+          <span class="stat-chip">Keys: <span id="keys-val">0</span></span>
+          <span class="stat-chip">Runes: <span id="runes-val">0</span></span>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="world-title" class="world-title">Awakening Glade</div>
+        <div id="objective-text" class="objective-text">Reach the ancient switch using your shadow</div>
+        <div id="boss-bar-wrap" class="plate hidden">
+          <div class="boss-header">
+            <div id="boss-name">Obsidian Warden</div>
+            <div id="boss-status">Shielded · Sigils 0/2</div>
+          </div>
+          <div class="bar-track"><div id="boss-fill" class="bar-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound">SFX</button>
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause Game">Pause</button>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div id="mode-badge" class="mode-badge">Wanderer</div>
+      <div class="ability-bar">
+        <button id="ab-switch" class="ability-btn" type="button">
+          <span class="ability-key">F / Tab</span>
+          <span class="ability-label">Shadow</span>
+        </button>
+        <button id="ab-strike" class="ability-btn" type="button">
+          <span class="ability-key">J / Click</span>
+          <span class="ability-label">Strike</span>
+          <span id="cd-strike" class="ability-cd hidden"></span>
+        </button>
+        <button id="ab-recall" class="ability-btn" type="button">
+          <span class="ability-key">R</span>
+          <span class="ability-label">Recall</span>
+        </button>
+        <button id="ab-anchor" class="ability-btn locked" type="button">
+          <span class="ability-key">C / 3</span>
+          <span class="ability-label">Anchor</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-banner"></div>
+
+  <!-- TITLE MENU -->
+  <div id="title-overlay" class="overlay">
+    <div class="title-crest">
+      <div class="title-kicker">A Realm Torn Between Eclipse and Dawn</div>
+      <h1 class="title-main">SHADOW SWITCH</h1>
+      <p class="title-sub">Detach your shadow, stretch the arcane tether across five haunted realms, solve light-and-darkness puzzles, and vanquish the Eclipse Sovereign.</p>
+    </div>
+    <div class="menu-stack">
+      <button id="btn-play" class="cta-btn primary" type="button">Play Adventure</button>
+      <button id="btn-worlds" class="cta-btn" type="button">Level Select</button>
+      <button id="btn-settings" class="cta-btn" type="button">Settings</button>
+    </div>
+    <div class="controls-strip desktop-only-hint">
+      <span><strong>WASD / Arrows</strong> Move</span>
+      <span><strong>Shift</strong> Run</span>
+      <span><strong>Space</strong> Jump</span>
+      <span><strong>F / Tab</strong> Shadow Switch</span>
+      <span><strong>J / Click</strong> Shadow Strike</span>
+      <span><strong>R</strong> Recall</span>
+      <span><strong>Q / E / Drag</strong> Camera</span>
+    </div>
+  </div>
+
+  <!-- LEVEL SELECT -->
+  <div id="worlds-overlay" class="overlay hidden">
+    <div class="panel">
+      <h2>Select Realm</h2>
+      <div id="world-grid" class="world-grid"></div>
+      <div class="panel-actions">
+        <button id="btn-worlds-back" class="cta-btn" type="button">Back</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS -->
+  <div id="settings-overlay" class="overlay hidden">
+    <div class="panel" style="max-width: 480px;">
+      <h2>Settings</h2>
+      <div class="setting-row">
+        <label for="set-music">Music Volume</label>
+        <input id="set-music" type="range" min="0" max="100" value="55">
+      </div>
+      <div class="setting-row">
+        <label for="set-sfx">SFX Volume</label>
+        <input id="set-sfx" type="range" min="0" max="100" value="80">
+      </div>
+      <div class="setting-row">
+        <label for="set-sens">Camera Sensitivity</label>
+        <input id="set-sens" type="range" min="30" max="200" value="100">
+      </div>
+      <div class="panel-actions">
+        <button id="btn-reset-save" class="cta-btn" type="button">Reset Progress</button>
+        <button id="btn-settings-close" class="cta-btn primary" type="button">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAUSE MENU -->
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="panel" style="max-width: 400px;">
+      <h2>Paused</h2>
+      <div class="menu-stack" style="margin: 0 auto;">
+        <button id="btn-resume" class="cta-btn primary" type="button">Resume</button>
+        <button id="btn-restart-world" class="cta-btn" type="button">Restart Realm</button>
+        <button id="btn-pause-worlds" class="cta-btn" type="button">Level Select</button>
+        <button id="btn-pause-settings" class="cta-btn" type="button">Settings</button>
+        <button id="btn-main-menu" class="cta-btn" type="button">Main Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME OVER / VICTORY -->
+  <div id="end-overlay" class="overlay hidden">
+    <div class="panel" style="max-width: 460px; text-align: center;">
+      <h2 id="end-title">Fallen in Shadow</h2>
+      <p id="end-desc" style="font-size: 16px; color: #dcd7ea; margin: 0 0 18px;"></p>
+      <div id="end-stats" class="stats-strip" style="justify-content: center; margin-bottom: 18px;"></div>
+      <div class="panel-actions">
+        <button id="btn-end-primary" class="cta-btn primary" type="button">Try Again</button>
+        <button id="btn-end-menu" class="cta-btn" type="button">Main Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="dist/bundle.js"></script>
+</body>
+</html>
